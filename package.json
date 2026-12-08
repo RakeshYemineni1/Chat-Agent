@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "concurrently -k -n api,web -c yellow,cyan \"nodemon --quiet --watch server --ext js server/index.js\" \"vite --host 127.0.0.1\"",
     "start": "node server/index.js",
+    "prestart": "npm run seed:history",
     "build": "tsc -b && vite build",
     "lint": "eslint .",
     "test": "node --test",

@@ -212,14 +212,15 @@ The API serves the built React app and `/api` from the same origin when `NODE_EN
 1. Build with `npm ci` and `npm run build`.
 2. Configure provider secrets and set `NODE_ENV=production`.
 3. Mount persistent storage and set `DATABASE_PATH` to a SQLite file on that volume.
-4. Optionally run `npm run seed:history` once against that same `DATABASE_PATH`.
-5. Start with `npm start`. Set `PORT` to the port required by the hosting platform.
+4. Start with `npm start`. Its `prestart` hook runs the idempotent history seeder against the configured `DATABASE_PATH`, adding seven clearly labeled synthetic conversations (14 messages) for prototype testing. On Render, set the Start Command to `npm start` so the hook runs. Set `PORT` to the port required by the hosting platform.
 
 Keep the deployment to **one application instance**. SQLite is not configured for multi-instance writes. Do not expose this unauthenticated app directly to the public internet. Before handling real employee conversations, add application authentication, ownership checks on every conversation endpoint, user-scoped retrieval/deletion, retention controls, rate limits, and a tested backup/restore process.
 
-### Cloudflare static frontend
+The startup seed is test data, not customer data; remove the `prestart` hook before using the deployment for real conversations.
 
-The current Cloudflare static-assets Worker deployment serves only the built React files; it does not run this project's Express API. That API uses Node.js `node:sqlite` and a persistent local database, so adding provider secrets to a static-only Worker does not start the backend. Requests such as `/api/health` then fall through to the SPA HTML, which causes the browser's `Unexpected token '<'` JSON parsing error.
+### If hosting the frontend on Cloudflare static assets
+
+A Cloudflare static-assets Worker serves only the built React files; it does not run this project's Express API. That API uses Node.js `node:sqlite` and a persistent local database, so adding provider secrets to a static-only Worker does not start the backend. Requests such as `/api/health` then fall through to the SPA HTML, which causes the browser's `Unexpected token '<'` JSON parsing error.
 
 For the least disruptive Cloudflare setup:
 
