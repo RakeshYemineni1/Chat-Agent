@@ -162,9 +162,12 @@ function App() {
   const [conversations, setConversations] = useState<Conversation[]>([])
   const [activeId, setActiveId] = useState('')
   const [messages, setMessages] = useState<Message[]>([])
+  const [messagesConversationId, setMessagesConversationId] = useState('')
+  const [messagesLoadFailedForId, setMessagesLoadFailedForId] = useState('')
   const [draft, setDraft] = useState('')
   const [filter, setFilter] = useState('')
   const [busy, setBusy] = useState(false)
+  const [isInitializing, setIsInitializing] = useState(true)
   const [status, setStatus] = useState('')
   const [activity, setActivity] = useState<Activity[]>([])
   const [error, setError] = useState('')
@@ -203,7 +206,13 @@ function App() {
   }, [])
 
   const activeConversation = conversations.find((conversation) => conversation.id === activeId)
-  const latestAssistant = [...messages].reverse().find((message) => message.role === 'assistant')
+  const activeMessages = messagesConversationId === activeId ? messages : []
+  const conversationLoadFailed = Boolean(activeId && messagesLoadFailedForId === activeId)
+  const conversationReady = Boolean(activeId) && messagesConversationId === activeId && !conversationLoadFailed
+  const conversationLoading = isInitializing || Boolean(
+    activeId && !conversationReady && !conversationLoadFailed && activeConversation?.messageCount !== 0,
+  )
+  const latestAssistant = [...activeMessages].reverse().find((message) => message.role === 'assistant')
 
   const filteredConversations = useMemo(() => {
     const query = filter.trim().toLowerCase()
@@ -224,11 +233,15 @@ function App() {
         setMode(health.mode)
 
         setConversations((current) => mergeConversations(existing, current))
-        if (userNavigationRef.current) return
+        if (userNavigationRef.current) {
+          setIsInitializing(false)
+          return
+        }
 
         const freshConversation = existing.find((conversation) => conversation.messageCount === 0)
         if (freshConversation) {
           setActiveId(freshConversation.id)
+          setIsInitializing(false)
           return
         }
 
@@ -239,8 +252,12 @@ function App() {
         if (cancelled) return
         setConversations((current) => mergeConversations([created, ...existing], current))
         if (!userNavigationRef.current) setActiveId(created.id)
+        setIsInitializing(false)
       } catch (initializationError) {
-        if (!cancelled) setError(initializationError instanceof Error ? initializationError.message : 'Could not connect to the chat server.')
+        if (!cancelled) {
+          setError(initializationError instanceof Error ? initializationError.message : 'Could not connect to the chat server.')
+          setIsInitializing(false)
+        }
       }
     }
 
@@ -254,12 +271,22 @@ function App() {
 
     async function loadMessages() {
       setMessages([])
+      setMessagesConversationId('')
+      setMessagesLoadFailedForId('')
       setActivity([])
       try {
         const loaded = await requestJson<Message[]>(`/api/conversations/${activeId}/messages`)
-        if (!cancelled) setMessages(loaded)
+        if (!cancelled) {
+          setMessages(loaded)
+          setMessagesConversationId(activeId)
+        }
       } catch (loadError) {
-        if (!cancelled) setError(loadError instanceof Error ? loadError.message : 'Could not load this conversation.')
+        if (!cancelled) {
+          setMessages([])
+          setMessagesConversationId(activeId)
+          setMessagesLoadFailedForId(activeId)
+          setError(loadError instanceof Error ? loadError.message : 'Could not load this conversation.')
+        }
       }
     }
 
@@ -282,11 +309,13 @@ function App() {
       userNavigationRef.current = true
       setConversations((current) => [created, ...current])
       setActiveId(created.id)
+      setIsInitializing(false)
       setMobilePanel('none')
       setDraft('')
       setActivity([])
     } catch (createError) {
       setError(createError instanceof Error ? createError.message : 'Could not create a conversation.')
+      setIsInitializing(false)
     }
   }, [busy, deletingConversationId])
 
@@ -327,7 +356,7 @@ function App() {
 
   async function submitTurn(text = draft) {
     const message = text.trim()
-    if (!message || !activeId || busy) return
+    if (!message || !activeId || !conversationReady || busy) return
 
     const conversationId = activeId
     const temporaryId = crypto.randomUUID()
@@ -539,6 +568,8 @@ function App() {
                 disabled={busy || Boolean(deletingConversationId)}
                 onClick={() => {
                   userNavigationRef.current = true
+                  setError('')
+                  setActivity([])
                   setActiveId(conversation.id)
                   setMobilePanel('none')
                 }}
@@ -628,7 +659,21 @@ function App() {
         </header>
 
         <div className="transcript" ref={transcriptRef}>
-          {messages.length === 0 && !busy ? (
+          {conversationLoading ? (
+            <section className="message-list" role="status">
+              <div className="working-row">
+                <span className="working-mark"><i /><i /><i /></span>
+                <div><strong>{isInitializing ? 'Opening Fieldnote' : 'Opening conversation'}</strong><span> Loading your saved messages.</span></div>
+              </div>
+            </section>
+          ) : conversationLoadFailed ? (
+            <section className="message-list" role="alert">
+              <div className="working-row">
+                <span className="working-mark"><i /><i /><i /></span>
+                <div><strong>Could not load this conversation.</strong><span> Check your connection and try again later.</span></div>
+              </div>
+            </section>
+          ) : activeMessages.length === 0 && !busy && (!activeId || activeConversation?.messageCount === 0) ? (
             <section className="welcome">
               <div className="welcome-overline"><span className="overline-line" /> A RESEARCH ASSISTANT WITH A MEMORY</div>
               <h1>Good questions<br />deserve <em>follow-through.</em></h1>
@@ -638,7 +683,7 @@ function App() {
               </p>
               <div className="starter-grid">
                 {starters.map((starter, index) => (
-                  <button className="starter-card" key={starter.title} onClick={() => void submitTurn(starter.prompt)}>
+                  <button className="starter-card" key={starter.title} disabled={!conversationReady} onClick={() => void submitTurn(starter.prompt)}>
                     <span className={`starter-icon starter-icon--${index}`}>{starter.icon}</span>
                     <span className="starter-title">{starter.title}</span>
                     <span className="starter-prompt">{starter.prompt}</span>
@@ -650,7 +695,7 @@ function App() {
             </section>
           ) : (
             <section className="message-list" aria-live="polite">
-              {messages.map((message) => (
+              {activeMessages.map((message) => (
                 <article className={`message message--${message.role}`} key={message.id}>
                   {message.role === 'assistant' && (
                     <div className="assistant-avatar" aria-hidden="true"><span className="brand-mark"><span /></span></div>
@@ -711,7 +756,7 @@ function App() {
               placeholder="Ask a question, or pick up an old thread…"
               rows={2}
               maxLength={4000}
-              disabled={busy || !activeId}
+              disabled={busy || !conversationReady}
               aria-label="Message"
             />
             <div className="composer-bottom">
@@ -719,7 +764,7 @@ function App() {
                 <span className="web-tool-hint"><span className="tiny-orbit">↗</span> Web search when it matters</span>
                 <span className="keyboard-hint"><kbd>Enter</kbd> to send <span>·</span> <kbd>Shift + Enter</kbd> for a new line</span>
               </div>
-              <button className="send-button" type="submit" disabled={!draft.trim() || busy || !activeId} aria-label="Send message">
+              <button className="send-button" type="submit" disabled={!draft.trim() || busy || !conversationReady} aria-label="Send message">
                 <span>{busy ? '…' : 'Send'}</span><b>↑</b>
               </button>
             </div>
