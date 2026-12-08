@@ -151,6 +151,13 @@ function formatCount(count: number) {
   return new Intl.NumberFormat().format(count)
 }
 
+function mergeConversations(primary: Conversation[], current: Conversation[]) {
+  const byId = new Map<string, Conversation>()
+  for (const conversation of primary) byId.set(conversation.id, conversation)
+  for (const conversation of current) byId.set(conversation.id, conversation)
+  return [...byId.values()].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+}
+
 function App() {
   const [conversations, setConversations] = useState<Conversation[]>([])
   const [activeId, setActiveId] = useState('')
@@ -172,6 +179,7 @@ function App() {
   const historySearchRef = useRef<HTMLInputElement>(null)
   const tourDialogRef = useRef<HTMLElement>(null)
   const tourTriggerRef = useRef<HTMLButtonElement>(null)
+  const userNavigationRef = useRef(false)
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme
@@ -215,7 +223,9 @@ function App() {
         if (cancelled) return
         setMode(health.mode)
 
-        setConversations(existing)
+        setConversations((current) => mergeConversations(existing, current))
+        if (userNavigationRef.current) return
+
         const freshConversation = existing.find((conversation) => conversation.messageCount === 0)
         if (freshConversation) {
           setActiveId(freshConversation.id)
@@ -227,8 +237,8 @@ function App() {
           body: JSON.stringify({ timeZone: browserTimeZone() }),
         })
         if (cancelled) return
-        setConversations([created, ...existing])
-        setActiveId(created.id)
+        setConversations((current) => mergeConversations([created, ...existing], current))
+        if (!userNavigationRef.current) setActiveId(created.id)
       } catch (initializationError) {
         if (!cancelled) setError(initializationError instanceof Error ? initializationError.message : 'Could not connect to the chat server.')
       }
@@ -269,6 +279,7 @@ function App() {
         method: 'POST',
         body: JSON.stringify({ timeZone: browserTimeZone() }),
       })
+      userNavigationRef.current = true
       setConversations((current) => [created, ...current])
       setActiveId(created.id)
       setMobilePanel('none')
@@ -527,6 +538,7 @@ function App() {
                 className={`conversation-link ${conversation.id === activeId ? 'conversation-link--active' : ''}`}
                 disabled={busy || Boolean(deletingConversationId)}
                 onClick={() => {
+                  userNavigationRef.current = true
                   setActiveId(conversation.id)
                   setMobilePanel('none')
                 }}
