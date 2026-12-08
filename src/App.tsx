@@ -61,6 +61,11 @@ const starters = [
 
 const tourStorageKey = 'fieldnote:tour-complete'
 const themeStorageKey = 'fieldnote:theme'
+const apiBaseUrl = (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/+$/, '')
+
+function apiUrl(path: string) {
+  return `${apiBaseUrl}${path}`
+}
 
 function getInitialTheme(): Theme {
   const savedTheme = window.localStorage.getItem(themeStorageKey)
@@ -101,17 +106,33 @@ function browserTimeZone() {
 }
 
 async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(path, {
+  const response = await fetch(apiUrl(path), {
     ...init,
     headers: { 'Content-Type': 'application/json', ...init?.headers },
   })
 
-  if (!response.ok) {
-    const body = await response.json().catch(() => null) as { error?: string } | null
-    throw new Error(body?.error || `Request failed (${response.status}).`)
+  const contentType = response.headers.get('content-type')?.toLowerCase() ?? ''
+  if (!response.ok || !contentType.includes('json')) {
+    if (contentType.includes('json')) {
+      const body = await response.json().catch(() => null) as { error?: string } | null
+      if (body?.error) throw new Error(body.error)
+    }
+
+    const responseType = contentType.includes('text/html')
+      ? 'an HTML page'
+      : contentType.includes('json')
+        ? 'JSON without a usable error message'
+        : `a non-JSON response (${contentType || 'unknown content type'})`
+    throw new Error(
+      `The chat API at ${apiUrl(path)} returned ${responseType}. Check VITE_API_BASE_URL and confirm the Node API is running.`,
+    )
   }
 
-  return response.json() as Promise<T>
+  try {
+    return await response.json() as T
+  } catch {
+    throw new Error(`The chat API at ${apiUrl(path)} returned invalid JSON.`)
+  }
 }
 
 function sourceHost(url: string) {
@@ -316,15 +337,27 @@ function App() {
     setActivity([])
 
     try {
-      const response = await fetch(`/api/conversations/${conversationId}/turns`, {
+      const turnPath = `/api/conversations/${conversationId}/turns`
+      const response = await fetch(apiUrl(turnPath), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ message }),
       })
 
       if (!response.ok) {
-        const body = await response.json().catch(() => null) as { error?: string } | null
-        throw new Error(body?.error || `Request failed (${response.status}).`)
+        const contentType = response.headers.get('content-type')?.toLowerCase() ?? ''
+        if (contentType.includes('json')) {
+          const body = await response.json().catch(() => null) as { error?: string } | null
+          if (body?.error) throw new Error(body.error)
+        }
+        throw new Error(
+          `The chat API at ${apiUrl(turnPath)} returned a non-API response. Check VITE_API_BASE_URL and confirm the Node API is running.`,
+        )
+      }
+      if (!response.headers.get('content-type')?.toLowerCase().includes('text/event-stream')) {
+        throw new Error(
+          `The chat API at ${apiUrl(turnPath)} did not start an event stream. Check VITE_API_BASE_URL and confirm the Node API is running.`,
+        )
       }
       if (!response.body) throw new Error('The server did not start a response stream.')
 

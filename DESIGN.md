@@ -14,6 +14,10 @@ Fieldnote is a conversational research assistant whose value comes from connecti
 
 The local database is the canonical record. Full-text search indexes messages directly; there is no separate summary or embedding dependency in this prototype. Retrieval combines recent messages in the active conversation only for short/context-dependent follow-ups with lexical matches across saved chats. Broad past-chat summary requests use a separate path that samples the first and last turns from each of up to six recent prior conversations and identifies when older conversations may be omitted. Greetings do not pull in unrelated recent history. Explicit dates and weekdays are resolved using the conversation timezone.
 
+## Cloudflare static deployment
+
+Cloudflare static assets can serve the Vite frontend but do not execute this app's Express API. The API depends on Node.js `node:sqlite` and a persistent writable filesystem, so a static-only Worker returns its SPA HTML for `/api/*`; the frontend expects JSON and reports an unexpected `<` parse error. The supported split deployment keeps the UI on Cloudflare and runs the existing Node API on a single-instance Node host with persistent storage. Set the public build-time `VITE_API_BASE_URL` to that API origin and the API's runtime `CORS_ALLOWED_ORIGINS` to the exact frontend origin. Provider credentials remain backend-only. A fully Cloudflare-hosted backend requires replacing Express and SQLite with Worker-compatible request handlers and D1.
+
 ## Research policy
 
 The server searches for freshness-sensitive questions, explicit research requests (including charts/rankings), and short replies to an outstanding search clarification. It executes exactly one basic Tavily query using the current question plus a bounded selection of relevant prior user messages, then makes one model request with the returned snippets. Chart searches request official current chart rankings; history-only turns skip Tavily entirely. A freshness-sensitive turn fails if search returns no usable sources; it never silently becomes an unsourced current answer.

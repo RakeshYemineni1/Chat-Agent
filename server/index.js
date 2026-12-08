@@ -25,6 +25,12 @@ const liveConfigured = Boolean(openRouterApiKey && tavilyApiKey)
 const demoMode = process.env.DEMO_MODE === 'true'
   || (!liveConfigured && process.env.DEMO_MODE !== 'false')
 const model = process.env.OPENROUTER_MODEL ?? 'openrouter/free'
+const allowedOrigins = new Set(
+  (process.env.CORS_ALLOWED_ORIGINS ?? '')
+    .split(',')
+    .map((origin) => origin.trim())
+    .filter(Boolean),
+)
 
 mkdirSync(dirname(databasePath), { recursive: true })
 
@@ -84,6 +90,30 @@ addColumnIfMissing('sources', 'citation_number', 'INTEGER')
 
 const app = express()
 app.use(express.json({ limit: '32kb' }))
+app.use('/api', (request, response, next) => {
+  const origin = request.get('Origin')
+  response.vary('Origin')
+
+  if (origin && allowedOrigins.has(origin)) {
+    response.set({
+      'Access-Control-Allow-Origin': origin,
+      'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS',
+      'Access-Control-Allow-Headers': 'Content-Type',
+      'Access-Control-Max-Age': '600',
+    })
+  }
+
+  if (request.method === 'OPTIONS') {
+    if (origin && !allowedOrigins.has(origin)) {
+      response.status(403).json({ error: 'Origin is not allowed.' })
+      return
+    }
+    response.sendStatus(204)
+    return
+  }
+
+  next()
+})
 
 function now() {
   return new Date().toISOString()

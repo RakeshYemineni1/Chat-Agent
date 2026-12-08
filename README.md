@@ -217,6 +217,19 @@ The API serves the built React app and `/api` from the same origin when `NODE_EN
 
 Keep the deployment to **one application instance**. SQLite is not configured for multi-instance writes. Do not expose this unauthenticated app directly to the public internet. Before handling real employee conversations, add application authentication, ownership checks on every conversation endpoint, user-scoped retrieval/deletion, retention controls, rate limits, and a tested backup/restore process.
 
+### Cloudflare static frontend
+
+The current Cloudflare static-assets Worker deployment serves only the built React files; it does not run this project's Express API. That API uses Node.js `node:sqlite` and a persistent local database, so adding provider secrets to a static-only Worker does not start the backend. Requests such as `/api/health` then fall through to the SPA HTML, which causes the browser's `Unexpected token '<'` JSON parsing error.
+
+For the least disruptive Cloudflare setup:
+
+1. Keep the React/Vite frontend on Cloudflare Pages or static assets.
+2. Deploy the Node API separately on a Node host that supports `node:sqlite`, a persistent writable disk, and streaming responses. Use one instance and mount persistent storage for `DATABASE_PATH`.
+3. Configure the API host's **runtime** environment with `OPENROUTER_API_KEY`, `TAVILY_API_KEY`, `DEMO_MODE=false`, and `DATABASE_PATH`. Set `CORS_ALLOWED_ORIGINS` to the exact Cloudflare frontend origin, such as `https://your-app.pages.dev`.
+4. Configure the Cloudflare frontend's **build-time** variable `VITE_API_BASE_URL` to the API's HTTPS origin, for example `https://your-fieldnote-api.example.com` (no trailing slash), then redeploy the frontend.
+
+`VITE_API_BASE_URL` is public configuration, not a secret. Do not put provider keys in `VITE_*` variables or frontend build settings; the keys belong only in the backend's runtime environment. If you want the entire backend on Cloudflare Workers, that requires a separate port from Express/`node:sqlite` to Worker-compatible APIs and Cloudflare D1; setting more environment variables alone cannot do it.
+
 ### Environment variables
 
 | Variable | Required | Purpose |
@@ -229,6 +242,8 @@ Keep the deployment to **one application instance**. SQLite is not configured fo
 | `DATABASE_PATH` | No | SQLite file path; defaults to `./data/chat.sqlite` |
 | `NODE_ENV` | Deployment | Set to `production` to serve the built frontend |
 | `HOST` | No | Bind address; defaults to loopback in development and all interfaces in production |
+| `CORS_ALLOWED_ORIGINS` | Cross-origin UI | Comma-separated exact browser origins allowed to call the API |
+| `VITE_API_BASE_URL` | Cloudflare/static UI | Public API origin embedded at frontend build time; leave empty for same-origin use |
 
 ## Development commands
 
